@@ -1,0 +1,27 @@
+wavelengths_um: {F: 0.4861327, d: 0.5875618, C: 0.6562725}
+n_max: 40
+F: 19
+K: 20
+encoding:
+  t_eps: 1.0e-4
+losses:
+  phi_min: 0.05
+  d_max: 0.05
+  min_ct_glass: 0.02
+  min_edge: 0.01
+  min_air: 0.005
+  pupil_rings: 4
+  field_fracs: [0.0, 0.7, 1.0]
+  weights: {spot: 1.0, dist: 10.0, clear: 10.0, fail: 1.0, glass: 1.0, power: 10.0, wfe: 1.0}
+  merit: spot  # spot | wfe | hybrid
+  efl_ref_mm: 50.0
+  wfe_weights: [0.25, 0.5, 0.25]
+  wfe_rings_eval: 6
+  vignette: true  # field-dependent pupil scale, v_min 0.5
+  vig_min: 0.5
+  mid_field: true  # add the 0.5 field for HFOV > 40
+  dist_map: auto  # f tan(theta) up to dist_hfov_switch, f theta above
+  dist_hfov_switch: 45.0
+  d_max_wide: 0.15
+glass_catalogs: [schott, ohara, hoya, cdgm]
+glass_grid: 256

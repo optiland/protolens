@@ -1,0 +1,65 @@
+[project]
+name = "protolens"
+dynamic = ["version"]
+description = "Generative starting points for rotationally symmetric refractive lens design"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Kramer Harrison" }]
+keywords = ["optics", "lens design", "optical design", "flow matching", "generative model"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "torch>=2.3",
+    "numpy",
+    "scipy",
+    "safetensors",
+    "huggingface_hub>=0.24",
+    "optiland>=0.6.3",
+    "pyyaml>=6.0",
+    "platformdirs>=3.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[project.scripts]
+protolens = "protolens.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/optiland/protolens"
+Issues = "https://github.com/optiland/protolens/issues"
+Weights = "https://huggingface.co/optiland/protolens"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "protolens/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["protolens"]
+
+[tool.hatch.build.targets.sdist]
+include = ["protolens", "tests", "docs", "README.md", "MODEL_CARD.md", "CHANGELOG.md", "LICENSE", "CITATION.cff"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: minutes on a CPU (deselect with -m 'not slow')",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
