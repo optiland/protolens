@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+Release-pipeline check; no functional changes.
+
 ## 1.0.0
 
 First release.
