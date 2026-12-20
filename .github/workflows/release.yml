@@ -1,8 +1,7 @@
 name: release
 
-# Tag v1.0.0rc1 (any v*rc*)    -> build, publish to TestPyPI (environment testpypi)
-# Tag v1.0.0   (v* without rc) -> build, publish to PyPI (environment pypi)
-# Trusted publishing (OIDC): no tokens or secrets.
+# Tag v* -> build, publish to PyPI (environment pypi). Trusted publishing (OIDC): no tokens or secrets.
+# skip-existing makes re-runs on an already-published version a no-op instead of a failure.
 
 on:
   push:
@@ -36,24 +35,7 @@ jobs:
           name: dist
           path: dist/
 
-  publish-testpypi:
-    if: contains(github.ref_name, 'rc')
-    needs: build
-    runs-on: ubuntu-latest
-    environment: testpypi
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          repository-url: https://test.pypi.org/legacy/
-
   publish-pypi:
-    if: ${{ !contains(github.ref_name, 'rc') }}
     needs: build
     runs-on: ubuntu-latest
     environment: pypi
@@ -65,3 +47,5 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
