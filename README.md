@@ -8,7 +8,7 @@ Give `protolens` an F-number, a half field of view and a focal length. It return
 (catalog glasses, scaled to your focal length) as [Optiland](https://github.com/optiland/optiland) `Optic` objects,
 ready to optimize further.
 
-![Generation of a lens: flow matching, Adam polish, glass snap, Levenberg-Marquardt refinement](docs/assets/hero.gif)
+![Generation of an F/2, HFOV 8 lens: flow matching from noise, Adam polish, glass snap, Levenberg-Marquardt refinement](docs/assets/hero.gif)
 
 ![Six generated designs](docs/assets/showcase.png)
 
