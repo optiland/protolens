@@ -56,7 +56,7 @@ Sealed test: 247 queries, the shipped `standard` configuration (polish 200, fina
 Levenberg-Marquardt on the best 2; 8 flow steps, guidance 0.5, topology temperature 0.8). The queries are the operating
 points of held-out lenses and a grid over the domain (F-number and half field, log-spaced). Metrics: *held success* is
 the share of held-out queries where the best returned design is at least as good as a reference lens polished with the
-same budget; *any valid* the share of grid queries with at least one valid design; *valid@n* the share of valid designs
+same budget; *any valid* the share of grid queries with at least one valid design; *validation* the share of valid designs
 among the requested ones; *raw valid* the share valid before any polish; *best q* the worst-field RMS spot radius in
 Airy radii (lower is better).
 
@@ -64,7 +64,7 @@ Airy radii (lower is better).
 |---|---|---|
 | held-out success | 0.976 | >= 0.95 |
 | grid any valid | 0.980 | >= 0.95 |
-| grid valid@n | 0.675 | >= 0.65 |
+| grid validation | 0.675 | >= 0.65 |
 | grid raw valid | 0.430 | >= 0.40 |
 | held-out median best q (Airy radii) | 5.42 | <= 5.58 |
 | near-duplicates among returned designs | 0 of 5,708 valid candidates | 0 |
