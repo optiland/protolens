@@ -236,6 +236,7 @@ def test_polish_device_split(monkeypatch):
     assert polish_device("cuda") == "cuda"
 
 
+@needs_bundle
 def test_cpu_defaults_threads_and_lm_opt_in(monkeypatch):
     from protolens import api
     from protolens.pipeline.infer import TIERS, lm_top, threads
@@ -264,6 +265,7 @@ def test_cpu_defaults_threads_and_lm_opt_in(monkeypatch):
     assert torch.get_num_threads() == old
 
 
+@needs_bundle
 def test_lm_once_per_query_on_best_ranked(monkeypatch):
     """LM runs once per query on the top ``lm_top`` of the final ranked set, not per pass (as evaluate --lm-top)."""
     from types import SimpleNamespace
