@@ -13,7 +13,7 @@ from pathlib import Path
 
 REPO_ID = "optiland/protolens"
 # Hugging Face commit of the weights bundle
-REVISION: str | None = "913809ef867737c0cddfb53f85322a7e2c989972"
+REVISION: str | None = "0c46ad4f2ec66a04c68dac2394c63d6009da241d"
 # per-file SHA-256 of that bundle (its SHA256SUMS)
 SHA256: dict[str, str] = {
     "model.safetensors": "d8f72c3e0b57096e8a7136ffd3027f2afb1fae0e1601c90d85371994d36a6d2a",
