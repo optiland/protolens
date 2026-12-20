@@ -1,6 +1,6 @@
 # protolens
 
-<!-- Zenodo DOI badge: added after first release -->
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25461015.svg)](https://doi.org/10.5281/zenodo.25461015)
 
 Generative starting points for rotationally symmetric, spherical, refractive lens designs.
 
@@ -99,8 +99,8 @@ If you use protolens, please cite it (see also [CITATION.cff](CITATION.cff)):
   title   = {protolens},
   year    = {2026},
   version = {1.0.0},
-  doi     = {10.5281/zenodo.XXXXXXX},
-  url     = {https://doi.org/10.5281/zenodo.XXXXXXX}
+  doi     = {10.5281/zenodo.25461015},
+  url     = {https://doi.org/10.5281/zenodo.25461015}
 }
 ```
 
