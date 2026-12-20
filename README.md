@@ -1,5 +1,7 @@
 # protolens
 
+<!-- Zenodo DOI badge: added after first release -->
+
 Generative starting points for rotationally symmetric, spherical, refractive lens designs.
 
 Give `protolens` an F-number, a half field of view and a focal length. It returns ranked, valid lens prescriptions
@@ -89,7 +91,18 @@ matches or beats a reference lens polished with the same budget for 97.6 % of th
 
 ## Citation
 
-See [CITATION.cff](CITATION.cff).
+If you use protolens, please cite it (see also [CITATION.cff](CITATION.cff)):
+
+```bibtex
+@software{protolens2026,
+  author  = {Harrison, Kramer and Fragata Mendes, Manuel},
+  title   = {protolens},
+  year    = {2026},
+  version = {1.0.0},
+  doi     = {10.5281/zenodo.XXXXXXX},
+  url     = {https://doi.org/10.5281/zenodo.XXXXXXX}
+}
+```
 
 ## License
 
