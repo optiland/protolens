@@ -5,7 +5,7 @@
 ```bash
 pip install torch --index-url https://download.pytorch.org/whl/cpu   # CPU-only machines
 pip install protolens
-protolens download                                                    # optional: fetch the weights now
+protolens download                                                    # optional: fetch the weights and compile now
 ```
 
 ## First design
@@ -26,8 +26,8 @@ computed with Optiland at your focal length, flags and the glass names. Fewer th
 ## Preview, then standard
 
 ```python
-quick = protolens.design(2.8, 20.0, 50.0, effort="fast")      # about 25 s on one CPU thread
-final = protolens.design(2.8, 20.0, 50.0, effort="standard")  # default, about 100 s
+quick = protolens.design(2.8, 20.0, 50.0, effort="fast")      # 5-10 s on one CPU thread
+final = protolens.design(2.8, 20.0, 50.0, effort="standard")  # default, 11-14 s
 ```
 
 `fast` is a preview. `standard` polishes harder and refines the best designs with Levenberg-Marquardt.

@@ -1,13 +1,15 @@
 """Real-ray aiming to the stop.
 
 The stop is the plane through the stop slot's vertex, for both the stop radius and the aim target. Newton iterations
-are fixed in number (no data-dependent control flow); PAD slots are skipped.
+are fixed in number (no data-dependent control flow); PAD slots are skipped. On the CPU, without gradients, the
+compiled kernels run instead; they stop early once every ray is on target.
 """
 
 from __future__ import annotations
 
 import torch
 
+from protolens.optics import native
 from protolens.optics.trace import trace
 
 Tensor = torch.Tensor
@@ -41,6 +43,8 @@ def stop_radius(c: Tensor, t: Tensor, n: Tensor, pad: Tensor, stop: int, y0: Ten
     Returns:
         (B,) radius.
     """
+    if native.enabled(y0) and not torch.is_grad_enabled():
+        return native.stop_radius(c, t, n, pad, stop, y0)
     zeros = torch.zeros_like(y0).unsqueeze(-1)
     _, y, _ = _at_stop(c, t, n, pad, stop, zeros, y0.unsqueeze(-1), zeros)
     return y[:, 0].abs()
@@ -78,6 +82,8 @@ def aim(
     Returns:
         ``(x0, y0)`` each (B, R).
     """
+    if native.enabled(theta) and not torch.is_grad_enabled():
+        return native.aim(c, t, n, pad, stop, theta, px, py, r_stop, iters)
     tx = px * r_stop.unsqueeze(-1)
     ty = py * r_stop.unsqueeze(-1)
     B = c.shape[0]

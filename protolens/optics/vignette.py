@@ -12,12 +12,14 @@ import math
 
 import torch
 
+from protolens.optics import native
 from protolens.optics.aim import aim
 from protolens.optics.trace import trace
 
 Tensor = torch.Tensor
 N_RIM = 12
 N_GRID = 5
+AIM_ITERS = 4
 
 
 @torch.no_grad()
@@ -46,6 +48,8 @@ def vignette_scales(
     B, F = c.shape[0], len(frac)
     dev, dt = c.device, c.dtype
     grid = torch.linspace(1.0, v_min, N_GRID, device=dev, dtype=dt)  # descending
+    if native.enabled(c):
+        return native.vignette_scales(c, t, n, pad, stop, half, frac, r_stop, grid, N_RIM, AIM_ITERS)
     ang = 2 * math.pi * torch.arange(N_RIM, device=dev, dtype=dt) / N_RIM
     px = (grid.view(-1, 1, 1) * ang.cos().view(1, 1, -1)).expand(N_GRID, F, N_RIM)
     py = (grid.view(-1, 1, 1) * ang.sin().view(1, 1, -1)).expand(N_GRID, F, N_RIM)
@@ -53,7 +57,7 @@ def vignette_scales(
     pxs = px.reshape(1, -1).expand(B, -1).contiguous()
     pys = py.reshape(1, -1).expand(B, -1).contiguous()
     theta = th.reshape(B, -1).contiguous()
-    x0, y0 = aim(c, t, n, pad, stop, theta, pxs, pys, r_stop, iters=4)
+    x0, y0 = aim(c, t, n, pad, stop, theta, pxs, pys, r_stop, iters=AIM_ITERS)
     tr = trace(c, t, n, pad, x0, y0, theta, heights=False)
     ok = tr.ok.view(B, N_GRID, F, N_RIM).all(-1)  # (B, S, F)
     # largest passing scale = first passing entry of the descending grid

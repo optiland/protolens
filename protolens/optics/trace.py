@@ -1,7 +1,8 @@
 """Batched 3-D real-ray trace through spherical surfaces on the stop-aligned grid (pure torch).
 
 PAD slots are skipped with `torch.where` (exact invariance). `trace_poly` traces a (B*W) batch with a per-wavelength
-index (B, W, S); stop radius and aiming live in `aim.py`.
+index (B, W, S); stop radius and aiming live in `aim.py`. On the CPU `trace_poly` runs the compiled kernel
+(`native`), which this torch tracer is the reference for.
 
 Geometry: slot ``k`` has curvature ``c[:, k]`` and is followed by a gap ``t[:, k]`` filled with index ``n[:, k]``;
 object space has index 1 and slot 0's vertex is at z = 0; the image plane is ``t`` behind the last slot. Rays are
@@ -17,6 +18,8 @@ from dataclasses import dataclass
 
 import torch
 
+from protolens.optics import native
+
 Tensor = torch.Tensor
 
 
@@ -24,7 +27,7 @@ Tensor = torch.Tensor
 class Trace:
     """Final ray state, (B, R) per ray (``trace_poly``: (B, W, R))."""
 
-    h: Tensor  # (..., R, S) radial height at each slot (PAD slots repeat the previous height)
+    h: Tensor | None  # (..., R, S) radial height at each slot (PAD slots repeat the previous height)
     x: Tensor  # x at the image plane
     y: Tensor  # y at the image plane
     L: Tensor  # final direction cosines
@@ -36,6 +39,7 @@ class Trace:
     n_img: Tensor  # (B, 1) index of the final space
     xs: Tensor | None = None  # (..., R, S) x at each slot (when ``keep_xy``)
     ys: Tensor | None = None  # (..., R, S) y at each slot
+    ca: Tensor | None = None  # (B, S) largest weighted height at each slot, 0 at PAD (`trace_poly` with ``ray_w``)
 
 
 def running_index(n: Tensor, pad: Tensor) -> Tensor:
@@ -204,12 +208,20 @@ def trace_poly(
     theta: Tensor,
     heights: bool = True,
     keep_xy: bool = False,
+    ray_w: Tensor | None = None,
 ) -> Trace:
     """Polychromatic trace: ``n`` is (B, W, S); the same entrance rays (B, R) go through every wavelength.
 
-    Runs as a (B*W) batch. All `Trace` fields come back as (B, W, R, ...) (``n_img``: (B, W, 1)).
+    Runs as a (B*W) batch. All `Trace` fields come back as (B, W, R, ...) (``n_img``: (B, W, 1)). With ``ray_w``
+    (B, R) the clear aperture ``ca`` (the largest ray height times its weight) comes back instead of ``h``. ``x0``,
+    ``y0`` and ``theta`` are constants: no gradient flows to them.
     """
     B, W, S = n.shape
+    if native.enabled(x0) and not keep_xy and (ray_w is not None or not heights):
+        w = torch.ones_like(x0) if ray_w is None else ray_w
+        out, ca, ok, n_img = native.trace_poly(c, t, n, pad, x0, y0, theta, w)
+        x, y, L, M, N, fail, opl = out.unbind(0)
+        return Trace(None, x, y, L, M, N, ok, fail, opl, n_img.unsqueeze(-1), ca=ca)
 
     def rep(v: torch.Tensor) -> torch.Tensor:
         return v.repeat_interleave(W, dim=0)
@@ -220,6 +232,9 @@ def trace_poly(
     tr = trace(
         rep(c), rep(t), n.reshape(B * W, S), rep(pad), rep(x0), rep(y0), rep(theta), heights=heights, keep_xy=keep_xy
     )
-    return Trace(
+    out = Trace(
         *(shape(getattr(tr, f)) for f in ("h", "x", "y", "L", "M", "N", "ok", "fail", "opl", "n_img", "xs", "ys"))
     )
+    if ray_w is not None:
+        out.ca, out.h = (out.h * ray_w.view(B, 1, -1, 1)).amax((1, 2)) * (~pad), None
+    return out

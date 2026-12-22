@@ -72,8 +72,11 @@ Airy radii (lower is better).
 Values are the mean of two sampling seeds. All gates pass. The `fast` tier (polish 50, finalize 20, no
 Levenberg-Marquardt) is a quick preview; no quality gates are claimed for it beyond its timing.
 
-Latency on one CPU thread, n = 8, warm: `fast` 25-27 s, `standard` 96-100 s; first call in a process 35 s and 107 s,
-plus 2.4-3.1 s import.
+The gates were measured with version 1.0; the faster code since then follows the same algorithm but does not reproduce
+its designs bit for bit, and the sealed test has not been repeated with it.
+
+Latency on one CPU thread, n = 8, on a busy laptop: `fast` 5-10 s, `standard` 11-14 s warm; first call in a process
+13-21 s and 24 s. See docs/benchmarks.md.
 
 ## Limitations
 

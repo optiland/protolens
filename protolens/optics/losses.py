@@ -22,7 +22,7 @@ from protolens.materials.dispersion import index_stack
 from protolens.materials.glassmap import GlassMap
 from protolens.optics.aim import aim, stop_radius
 from protolens.optics.geometry import field_set, pupil_pattern, sag
-from protolens.optics.paraxial import normalize_power, paraxial
+from protolens.optics.paraxial import normalize_power, paraxial, power
 from protolens.optics.trace import trace_poly
 from protolens.optics.vignette import vignette_scales
 from protolens.optics.wavefront import efl_dl_mm, wavefront
@@ -81,6 +81,7 @@ def evaluate(
     with_wfe: bool | None = None,
     want_parts: bool = False,
     vig_in: Tensor | None = None,
+    all_fields: bool = False,
 ) -> LossOut:
     """Losses and metrics for a batch.
 
@@ -100,6 +101,8 @@ def evaluate(
         wls_um: (F, d, C) wavelengths in um.
         with_wfe: also compute the wavefront terms and metrics (default: when ``cfg.losses.merit`` is not "spot").
         vig_in: (B, F) precomputed pupil scales, reused instead of recomputed (finite differences hold them fixed).
+        all_fields: keep the 0.5 field even if no lens of the batch uses it, so that pieces of one mixed batch have the
+            same shape (see `field_set`).
         want_parts: also return the residual blocks (`LossOut.parts`) for least-squares solvers: ``spot`` (B, F, 3R, 2)
             in Airy radii, ``wfe`` (B, W, F, R) in waves, hinge residuals ``dist``, ``clear``, ``glass``, ``fail`` and
             ``power`` in EFL units (each squares to its loss term, up to the per-term mean).
@@ -112,18 +115,19 @@ def evaluate(
     w_um = wls_um or (cfg.wavelengths_um["F"], cfg.wavelengths_um["d"], cfg.wavelengths_um["C"])
     n3 = index_stack(tok, nd, ginv, list(w_um))  # (B, 3, N)
     n_d = n3[:, 1]
-    px = paraxial(c, t, n_d, pad, stop)
-    l_power = torch.relu(lc.phi_min - px.phi) ** 2
+    phi, bfd = power(c, t, n_d, pad)
+    l_power = torch.relu(lc.phi_min - phi) ** 2
     if normalize:
-        c, t, l_power = normalize_power(c, t, px.phi, lc.phi_min)
-        px = paraxial(c, t, n_d, pad, stop)
+        c, t, l_power = normalize_power(c, t, phi, lc.phi_min)
+        phi, bfd = power(c, t, n_d, pad)
     B, N = c.shape
     dev, dt = c.device, c.dtype
 
     # ---- rays: hexapolar pupil at each field, aimed at the stop on the d line (no grad)
     qx, qy = pupil_pattern(lc.pupil_rings, dev, dt)
     R = qx.numel()
-    frac, fw = field_set(lc.field_fracs, lc.mid_field, hfov.to(dt))  # (F,), (B, F) weights (0: field not used)
+    # (F,) fractions, (B, F) weights (0: field not used)
+    frac, fw = field_set(lc.field_fracs, lc.mid_field, hfov.to(dt), all_fields)
     nF = len(frac)
     half = torch.deg2rad(hfov.to(dt)).clamp_max(math.radians(89.0)).unsqueeze(-1)
     theta = (half * frac).repeat_interleave(R, dim=1)  # (B, F*R), field-major
@@ -138,7 +142,8 @@ def evaluate(
             sc = torch.where(vig > 0, vig, torch.ones_like(vig)).repeat_interleave(R, dim=1)
             pxs, pys = pxs * sc, pys * sc
         x0, y0 = aim(c, t, n_d, pad, stop, theta, pxs, pys, rs, iters=8 if float(hfov.max()) > 45.0 else 4)
-    tr = trace_poly(c, t, n3, pad, x0, y0, theta, heights=True)  # (B, 3, F*R, ...)
+    ray_w = fw.repeat_interleave(R, dim=1)  # rays of unused fields do not size the clear aperture
+    tr = trace_poly(c, t, n3, pad, x0, y0, theta, ray_w=ray_w)  # (B, 3, F*R)
 
     ok = tr.ok.view(B, 3, nF, R)
     okf = ok.to(dt)
@@ -169,7 +174,7 @@ def evaluate(
 
     # ---- distortion: chief ray (ray 0 of each field) at d against EFL * tan(theta)
     # chief ray moved to the paraxial image plane (the image plane of a candidate need not be at focus)
-    yc = (tr.y[:, 1] + (px.bfd - t_last).unsqueeze(-1) * tr.M[:, 1] / tr.N[:, 1]).view(B, nF, R)[:, :, 0]
+    yc = (tr.y[:, 1] + (bfd - t_last).unsqueeze(-1) * tr.M[:, 1] / tr.N[:, 1]).view(B, nF, R)[:, :, 0]
     ang = half * frac
     ref_f = torch.tan(ang)
     if lc.dist_map == "auto":  # f theta above the switch (fisheye mapping); yc is the image height at EFL = 1
@@ -187,8 +192,7 @@ def evaluate(
     l_dist = ((d_viol**2) * fwo).sum(-1) / fwo.sum(-1).clamp_min(1.0)
 
     # ---- clearance: CT, air gaps, edge thickness at the traced clear aperture
-    hh = tr.h.view(B, 3, nF, R, -1) * fw.view(B, 1, nF, 1, 1)
-    ca = hh.amax((1, 2, 3)) * (~pad)  # (B, N)
+    ca = tr.ca  # (B, N)
     real = ~pad
     nxt_real = torch.cat([real[:, 1:], torch.zeros_like(real[:, :1])], 1)
     pair = real & nxt_real
@@ -237,7 +241,7 @@ def evaluate(
         wf = wavefront(
             tr,
             nF,
-            px.xp_z - t_last,
+            paraxial(c, t, n_d, pad, stop).xp_z - t_last,
             w_um,
             lc.efl_ref_mm,
             lc.wfe_weights,
@@ -275,7 +279,7 @@ def evaluate(
             "clear": clear_res(lc.clear_scale),
             "fail": fail_r.flatten(1),
             "glass": torch.sqrt(torch.where(glass, pen, z) + 1e-12) - 1e-6 if gmap is not None else z,
-            "power": torch.relu(lc.phi_min - px.phi).unsqueeze(-1),
+            "power": torch.relu(lc.phi_min - phi).unsqueeze(-1),
         }
         if wf_opd is not None:
             parts["wfe"] = wf_opd
@@ -308,7 +312,7 @@ def evaluate(
         "ok_all": ~((~ok) & act).flatten(1).any(-1),
         "vig": vig if vig is not None else torch.ones(B, nF, device=dev, dtype=dt),
         "focus_shift": dz,
-        "phi": px.phi,
+        "phi": phi,
         "clear_aperture": ca,
         "clear_raw": clearance(1.0) if lc.clear_scale != 1.0 else l_clear,
         **wmet,

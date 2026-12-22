@@ -22,7 +22,7 @@ from protolens.core.types import GLASS, PAD
 from protolens.materials.dispersion import index_stack
 from protolens.materials.glassmap import GlassMap
 from protolens.optics.losses import LossOut, evaluate
-from protolens.optics.paraxial import normalize_power, paraxial
+from protolens.optics.paraxial import normalize_power, power
 from protolens.optics.wavefront import efl_dl_mm, evaluate_wfe
 
 Tensor = torch.Tensor
@@ -167,6 +167,26 @@ def valid_mask(o: LossOut) -> Tensor:
     )
 
 
+class Adam:
+    """`torch.optim.Adam` with default betas for one tensor, updated in place.
+
+    Importing ``torch.optim`` optimizers pulls in the TorchDynamo stack, seconds of the first call in a process.
+    """
+
+    def __init__(self, x: Tensor, betas: tuple[float, float] = (0.9, 0.999), eps: float = 1e-8) -> None:
+        self.x, self.betas, self.eps, self.k = x, betas, eps, 0
+        self.m, self.v = torch.zeros_like(x), torch.zeros_like(x)
+
+    @torch.no_grad()
+    def step(self, g: Tensor, lr: float) -> None:
+        """One update with gradient ``g`` and learning rate ``lr``."""
+        (b1, b2), self.k = self.betas, self.k + 1
+        self.m.lerp_(g, 1 - b1)
+        self.v.mul_(b2).addcmul_(g, g, value=1 - b2)
+        den = (self.v.sqrt() / math.sqrt(1 - b2**self.k)).add_(self.eps)
+        self.x.addcdiv_(self.m, den, value=-lr / (1 - b1**self.k))
+
+
 def _polish_chunk(
     tok: Tensor,
     x: Tensor,
@@ -183,7 +203,7 @@ def _polish_chunk(
 ) -> PolishOut:
     mask = param_mask(tok, free_glass).to(x.dtype)
     x = x.detach().clone().requires_grad_(True)
-    opt = torch.optim.Adam([x], lr=lr)
+    opt = Adam(x)
     B = x.shape[0]
     inf = torch.full((B,), float("inf"), device=x.device)
     best_x, best_t, best_q = x.detach().clone(), inf.clone(), inf.clone()
@@ -203,13 +223,12 @@ def _polish_chunk(
         best_valid = best_valid | (better & v)
         if s == steps:
             break
-        for g in opt.param_groups:
-            g["lr"] = lr * (0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * s / steps)))
-        opt.zero_grad(set_to_none=True)
         obj = o.total + w_worst * torch.log(o.metrics["rms_airy_worst"] + 1e-3)
-        torch.nan_to_num(obj, nan=0.0, posinf=0.0, neginf=0.0).sum().backward()
-        x.grad = torch.nan_to_num(x.grad, nan=0.0, posinf=0.0, neginf=0.0) * mask
-        opt.step()
+        (g,) = torch.autograd.grad(torch.nan_to_num(obj, nan=0.0, posinf=0.0, neginf=0.0).sum(), x)
+        opt.step(
+            torch.nan_to_num(g, nan=0.0, posinf=0.0, neginf=0.0) * mask,
+            lr * (0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * s / steps))),
+        )
         with torch.no_grad():
             x.nan_to_num_(0.0)
         notify("polish", s, x)
@@ -287,12 +306,11 @@ def set_bfd(tok: Tensor, x: Tensor, stop: int, cfg: Config, st: Stats) -> Tensor
     """Power-normalize to EFL = 1 and put the last gap at the paraxial focus (generator output has no usable BFD)."""
     c, t, nd, ginv = decode(st, tok, x)
     n_d = index_stack(tok, nd, ginv, [cfg.wavelengths_um["d"]])[:, 0]
-    px = paraxial(c, t, n_d, tok == PAD, stop)
-    c, t, _ = normalize_power(c, t, px.phi, cfg.losses.phi_min)
-    px = paraxial(c, t, n_d, tok == PAD, stop)
+    c, t, _ = normalize_power(c, t, power(c, t, n_d, tok == PAD)[0], cfg.losses.phi_min)
+    _, bfd = power(c, t, n_d, tok == PAD)
     li, ar = last_real(tok), torch.arange(len(tok), device=tok.device)
     t = t.clone()
-    t[ar, li] = px.bfd.clamp_min(cfg.losses.min_air)
+    t[ar, li] = bfd.clamp_min(cfg.losses.min_air)
     return encode(st, tok, c, t, nd, vd_from_ginv(ginv))
 
 
@@ -315,8 +333,7 @@ def canonicalize(
         c, t, nd, ginv = decode(st, tk, xx)
         o = evaluate_x(xx, tk, yy, stop, cfg, st, None, efl_mm, normalize=True)
         n_d = index_stack(tk, nd, ginv, [cfg.wavelengths_um["d"]])[:, 0]
-        px = paraxial(c, t, n_d, tk == PAD, stop)
-        c, t, _ = normalize_power(c, t, px.phi, cfg.losses.phi_min)
+        c, t, _ = normalize_power(c, t, power(c, t, n_d, tk == PAD)[0], cfg.losses.phi_min)
         li, ar = last_real(tk), torch.arange(len(tk), device=tk.device)
         t = t.clone()
         t[ar, li] = (t[ar, li] + o.metrics["focus_shift"]).clamp_min(0.0)
@@ -417,13 +434,12 @@ def physics_total(x: Tensor, tok: Tensor, y: Tensor, stop: int, cfg, st, gmap, e
     c, t, nd, ginv = decode(st, tok, x)
     n_d = index_stack(tok, nd, ginv, [cfg.wavelengths_um["d"]])[:, 0]
     pad = tok == 0
-    px = paraxial(c, t, n_d, pad, stop)
-    c, t, l_pow = normalize_power(c, t, px.phi, cfg.losses.phi_min)
-    px = paraxial(c, t, n_d, pad, stop)
+    c, t, l_pow = normalize_power(c, t, power(c, t, n_d, pad)[0], cfg.losses.phi_min)
+    _, bfd = power(c, t, n_d, pad)
     li = last_real(tok)
     ar = torch.arange(len(tok), device=tok.device)
     t = t.clone()
-    t[ar, li] = px.bfd.clamp_min(cfg.losses.min_air)
+    t[ar, li] = bfd.clamp_min(cfg.losses.min_air)
     em = torch.full((len(tok),), efl_mm, device=x.device, dtype=x.dtype)
     o = evaluate(c, t, tok, nd, ginv, y[:, 0], y[:, 1], stop, cfg, gmap, em, normalize=False)
     return torch.nan_to_num(o.total + cfg.losses.weights.get("power", 1.0) * l_pow, nan=50.0, posinf=50.0).clamp_max(

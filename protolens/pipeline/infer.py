@@ -10,7 +10,8 @@ Rounds repeat with new seeds until ``n`` designs pass or the
 round budget is spent. Needs a bundle (`protolens.hub`), not the training corpus.
 
 Runs on the CPU by default, single-threaded inside the call (`threads`): eager GPU is launch-bound and no faster than
-one CPU thread, and more CPU threads are slower. ``device="cuda"`` samples on the GPU; ``PROTOLENS_COMPILE=1`` keeps
+one CPU thread, and more CPU threads are slower. The ray tracer and the paraxial layer are compiled CPU kernels
+(`protolens.optics.native`). ``device="cuda"`` samples on the GPU; ``PROTOLENS_COMPILE=1`` keeps
 polish / finalize / LM there too (compiled tracer path).
 
 `infer` / `generate` / `Design` are the older entry points (scripts, CLI, viz).
@@ -34,6 +35,7 @@ from protolens.hub import DEFAULT_SAMPLING, Bundle, default_bundle, load_bundle
 from protolens.io.export import save_json, to_optic
 from protolens.optics.lm import refine_lm
 from protolens.optics.polish import (
+    Adam,
     canonicalize,
     check,
     evaluate_x,
@@ -251,12 +253,12 @@ def rescue(
     import torch.nn.functional as F_
 
     from protolens.materials.dispersion import index_stack
-    from protolens.optics.paraxial import paraxial
+    from protolens.optics.paraxial import power
 
     cfg, st, gm = get_ctx()
     mask = param_mask(tok, free_glass=False).to(x.dtype)
     xv = x.clone().requires_grad_(True)
-    opt = torch.optim.Adam([xv], lr=5e-3)
+    opt = Adam(xv)
     best = x.clone()
     best_q = torch.full((len(tok),), float("inf"), dtype=x.dtype, device=x.device)
     ar, li, pad = torch.arange(len(tok), device=tok.device), last_real(tok), tok == PAD
@@ -264,7 +266,7 @@ def rescue(
         o = evaluate_x(xv, tok, y, b.stop, cfg, st, gm, efl_mm)
         c, t, nd, ginv = decode(st, tok, xv)
         n_d = index_stack(tok, nd, ginv, [cfg.wavelengths_um["d"]])[:, 0]
-        phi = paraxial(c, t, n_d, pad, b.stop).phi
+        phi = power(c, t, n_d, pad)[0]
         tn = t * phi.unsqueeze(-1)  # EFL = 1 units
         fs = o.metrics["focus_shift"]
         bfd = tn[ar, li] + fs
@@ -283,10 +285,8 @@ def rescue(
             best[take], best_q[take] = xv.detach()[take], q[take]
         if s == steps:
             break
-        opt.zero_grad(set_to_none=True)
-        torch.nan_to_num(o.total + w * pen, nan=0.0, posinf=0.0).sum().backward()
-        xv.grad = torch.nan_to_num(xv.grad) * mask
-        opt.step()
+        (g,) = torch.autograd.grad(torch.nan_to_num(o.total + w * pen, nan=0.0, posinf=0.0).sum(), xv)
+        opt.step(torch.nan_to_num(g) * mask, 5e-3)
     return canonicalize(tok, best, y, b.stop, cfg, st, gm, efl_mm)
 
 

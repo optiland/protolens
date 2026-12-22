@@ -37,6 +37,10 @@ def _download(a: argparse.Namespace) -> int:
         print(e, file=sys.stderr)
         return 1
     print(f"bundle ready at {d}")
+    from protolens.optics import native
+
+    print("compiling the CPU kernels (once per installation)", flush=True)
+    native.warmup()
     return 0
 
 
@@ -69,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--seed", type=int, default=None)
     d.add_argument("--out", default="designs")
     d.set_defaults(fn=_design)
-    dl = sub.add_parser("download", help="download the model weights into the cache")
+    dl = sub.add_parser("download", help="download the model weights into the cache and compile the CPU kernels")
     dl.add_argument("--revision", default=None, help="Hugging Face revision (default: the pinned one)")
     dl.add_argument("--force", action="store_true", help="download again")
     dl.set_defaults(fn=_download)
