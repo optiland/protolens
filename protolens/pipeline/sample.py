@@ -69,10 +69,11 @@ def sample_x(
         def vel(x: Tensor, t: Tensor, tk=tk, yy=yy, m=m, B=B, drop_c=drop_c, drop_u=drop_u) -> Tensor:
             tt = t.expand(B)
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=x.is_cuda):
-                vc = model(x, tk, tt, yy, drop_c).float()
                 if w == 1.0:
-                    return vc * m
-                vu = model(x, tk, tt, yy, drop_u).float()
+                    return model(x, tk, tt, yy, drop_c).float() * m
+                # both guidance branches in one batch
+                x2, tk2, y2 = x.repeat(2, 1, 1), tk.repeat(2, 1), yy.repeat(2, 1)
+                vc, vu = model(x2, tk2, tt.repeat(2), y2, torch.cat([drop_c, drop_u])).float().chunk(2)
             return (vu + w * (vc - vu)) * m
 
         def guided(v: Tensor, x: Tensor, t: Tensor, tk=tk, yy=yy, m=m) -> Tensor:

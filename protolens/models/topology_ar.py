@@ -59,6 +59,24 @@ class TopologyAR(nn.Module):
         mask = torch.triu(torch.ones(N, N, dtype=torch.bool, device=tok.device), 1)
         return self.out(self.norm(self.enc(h, mask=mask)))
 
+    def _next_logits(self, prev: Tensor, i: int, c: Tensor, past: list) -> Tensor:
+        """Logits (B, 3) of slot ``i`` from token ``prev`` (B,) of slot ``i - 1``: one step of `forward` with cached
+        keys and values. ``c`` (B, d) is the condition embedding; ``past`` holds ``[k, v]`` per layer and grows."""
+        x = self.emb(prev) + self.pos[i] + c
+        B, d = x.shape
+        for layer, kv in zip(self.enc.layers, past, strict=True):
+            att = layer.self_attn
+            q, k, v = (
+                F_.linear(layer.norm1(x), att.in_proj_weight, att.in_proj_bias)
+                .view(B, 3, att.num_heads, d // att.num_heads)
+                .unsqueeze(3)
+                .unbind(1)
+            )  # each (B, heads, 1, d / heads)
+            kv[:] = [k, v] if not kv else [torch.cat([kv[0], k], 2), torch.cat([kv[1], v], 2)]
+            x = x + att.out_proj(F_.scaled_dot_product_attention(q, kv[0], kv[1]).reshape(B, d))
+            x = x + layer.linear2(layer.activation(layer.linear1(layer.norm2(x))))
+        return self.out(self.norm(x))
+
     @torch.no_grad()
     def sample(
         self, y: Tensor, stop: int, temperature: float = 1.0, gen: torch.Generator | None = None, tries: int = 4
@@ -76,9 +94,12 @@ class TopologyAR(nn.Module):
             if len(todo) == 0:
                 break
             tok = torch.zeros(len(todo), self.n_slots, dtype=torch.long, device=dev)
+            c = self.cond(cond_feat(y[todo]), torch.isnan(y[todo]))
+            prev, past = torch.full((len(todo),), BOS, dtype=torch.long, device=dev), [[] for _ in self.enc.layers]
             for i in range(self.n_slots):
-                lg = self(tok, y[todo])[:, i] / max(temperature, 1e-3)
-                tok[:, i] = torch.multinomial(F_.softmax(lg, -1), 1, generator=gen).squeeze(-1)
+                lg = self._next_logits(prev, i, c, past) / max(temperature, 1e-3)
+                prev = torch.multinomial(F_.softmax(lg, -1), 1, generator=gen).squeeze(-1)
+                tok[:, i] = prev
             good = valid_topology(tok, stop)
             out[todo[good]] = tok[good]
             ok[todo[good]] = True

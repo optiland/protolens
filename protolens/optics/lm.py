@@ -23,7 +23,7 @@ from protolens.core.types import GLASS, PAD
 from protolens.materials.dispersion import index_stack
 from protolens.materials.glassmap import GlassMap
 from protolens.optics.losses import LossOut, evaluate
-from protolens.optics.paraxial import normalize_power, paraxial
+from protolens.optics.paraxial import normalize_power, power
 from protolens.optics.polish import canonicalize, get_ctx, margin_cfg, notify
 
 Tensor = torch.Tensor
@@ -70,10 +70,11 @@ def residuals(
     merit: str,
     hyb: float = 1.0,
     vig: Tensor | None = None,
+    all_fields: bool = False,
 ) -> tuple[Tensor, LossOut]:
     """Residual vector (B, M) of encoded ``x`` (EFL normalized inside) and the `LossOut` (metrics, validity).
 
-    ``vig`` fixes the pupil scales (B, F) instead of recomputing them."""
+    ``vig`` fixes the pupil scales (B, F) instead of recomputing them; ``all_fields``: see `losses.evaluate`."""
     c, t, nd, ginv = decode(st, tok, x)
     em = torch.full((x.shape[0],), float(efl_mm), device=x.device, dtype=x.dtype)
     o = evaluate(
@@ -91,6 +92,8 @@ def residuals(
         normalize=True,
         with_wfe=merit != "spot",
         want_parts=True,
+        vig_in=vig,
+        all_fields=all_fields,
     )
     B = x.shape[0]
     blocks = []
@@ -114,8 +117,7 @@ def normalize_x(tok: Tensor, x: Tensor, stop: int, cfg: Config, st: Stats) -> Te
     """Power-normalize to EFL = 1 (the gaps stay; focus is handled analytically by the merit)."""
     c, t, nd, ginv = decode(st, tok, x)
     n_d = index_stack(tok, nd, ginv, [cfg.wavelengths_um["d"]])[:, 0]
-    px = paraxial(c, t, n_d, tok == PAD, stop)
-    c, t, _ = normalize_power(c, t, px.phi, cfg.losses.phi_min)
+    c, t, _ = normalize_power(c, t, power(c, t, n_d, tok == PAD)[0], cfg.losses.phi_min)
     return torch.nan_to_num(encode(st, tok, c, t, nd, vd_from_ginv(ginv)), nan=0.0)
 
 
@@ -150,9 +152,10 @@ def _lm_chunk(
     B, N, _ = x0.shape
     dev, dt = x0.device, x0.dtype
     cfgm = margin_cfg(cfg, 1.05, 1000.0)
+    wide = bool((y[:, 1] > 40.0).any())  # pieces of the batch must agree on the set of fields
 
     def fn(xx: Tensor, tk: Tensor, yy: Tensor, vv: Tensor | None = None):
-        return residuals(xx, tk, yy, stop, cfgm, st, gm, efl_mm, merit, hyb, vv)
+        return residuals(xx, tk, yy, stop, cfgm, st, gm, efl_mm, merit, hyb, vv, wide)
 
     mask = free_mask(tok, free_glass).reshape(B, -1)  # (B, 4N)
     cnt = mask.sum(1)

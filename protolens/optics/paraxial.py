@@ -13,6 +13,8 @@ from dataclasses import dataclass
 
 import torch
 
+from protolens.optics import native
+
 Tensor = torch.Tensor
 
 
@@ -56,8 +58,11 @@ _TRACE_C = None
 
 
 def _trace(c: Tensor, t: Tensor, n: Tensor, pad: Tensor, y: Tensor, u: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-    """`_trace_impl`, compiled whole on CUDA when Triton is available (the eager loop is launch bound)."""
+    """`_trace_impl`: the Numba kernel on the CPU, compiled whole on CUDA when Triton is available (the eager loop is
+    launch bound)."""
     global _TRACE_C
+    if native.enabled(y):
+        return native.paraxial_trace(c, t, n, pad, y, u)
     if not y.is_cuda or y.dtype != torch.float32 or os.environ.get("PROTOLENS_COMPILE", "1") == "0":
         return _trace_impl(c, t, n, pad, y, u)
     if _TRACE_C is None:
@@ -102,6 +107,13 @@ def paraxial(c: Tensor, t: Tensor, n: Tensor, pad: Tensor | None = None, stop: i
     xp_z = -yl_c / _safe(u_c)
     xp_r = (yl_m + u_m * xp_z) / ya
     return Paraxial(phi, bfd, ep_z, ep_r, xp_z, xp_r, y_m, y_c)
+
+
+def power(c: Tensor, t: Tensor, n: Tensor, pad: Tensor) -> tuple[Tensor, Tensor]:
+    """``(phi, bfd)`` of `paraxial`, each (B,), without the pupils (one ray instead of three)."""
+    one = torch.ones_like(c[:, 0])
+    _, u, y_last = _trace(c, t, n, pad, one, torch.zeros_like(one))
+    return -u, -y_last / _safe(u)
 
 
 def normalize_power(c: Tensor, t: Tensor, phi: Tensor, phi_min: float = 0.05) -> tuple[Tensor, Tensor, Tensor]:

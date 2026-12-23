@@ -75,8 +75,8 @@ tolerance band of `min_bfd` / `max_ttl` but past the exact bound.
 
 | effort | sampling | polish | CPU, 1 thread, n = 8, warm |
 |---|---|---|---|
-| `fast` | bundle defaults (8 ODE steps, physics guidance 0.5, AR temp 0.8) | Adam 50 + glass snap and finalize 20 on every sample; no LM | 25-27 s |
-| `standard` | same | Adam 200 + finalize 60 on every sample; Levenberg-Marquardt once per query on the best 2 ranked designs | 96-100 s |
+| `fast` | bundle defaults (8 ODE steps, physics guidance 0.5, AR temp 0.8) | Adam 50 + glass snap and finalize 20 on every sample; no LM | 5-10 s |
+| `standard` | same | Adam 200 + finalize 60 on every sample; Levenberg-Marquardt once per query on the best 2 ranked designs | 11-14 s |
 | `auto` | = `standard`; one `INFO` log line on logger `protolens` names the tier | | |
 
 `PROTOLENS_LM_TOP=k` overrides the LM count (best k of the final ranked set, once per query) for either tier; `0`
@@ -84,18 +84,16 @@ turns LM off. An LM result replaces the design only if it is valid, better, with
 duplicate; the set is then re-ranked.
 
 Devices: by default everything runs on the CPU with one torch thread inside the call (the caller's thread count is
-restored after). Eager GPU is launch-bound and no faster than one CPU thread; more CPU threads are slower.
+restored after).
 `device="cuda"` runs the flow ODE and the AR prior on the GPU, then moves tensors to the CPU once for polish, finalize,
 rescue and LM; `PROTOLENS_COMPILE=1` keeps those on `device` with the compiled tracer.
 
-Timings (2026-12-19, quiet machine, CPU, `n=8`, EFL 50 mm, one process per row; cold = first call in a fresh process
-with the weights already cached, after a 2-3 s import):
+Timings are in [benchmarks.md](benchmarks.md#latency).
 
-| tier, threads | cold first call (F/2.8 HFOV 20) | F/2.8 HFOV 20 | F/4 HFOV 10 | F/2 HFOV 30 | F/5.6 HFOV 45 | gate (warm) |
-|---|---|---|---|---|---|---|
-| `fast`, 1 | 35.0 s | 26.7 s | 25.4 s | 24.7 s | 24.6 s | <= 30 s: pass |
-| `standard`, 1 | 107.1 s | 95.6 s | 96.9 s | 100.1 s | 98.4 s | <= 120 s: pass |
-| `fast`, 4 | 32.7 s | 26.1 s | 26.2 s | 26.8 s | 26.7 s | (no gain over 1 thread) |
+CPU kernels: ray tracing (values and gradients), ray aiming, vignetting and paraxial traces run in Numba kernels compiled
+for the CPU. They compile on first use, or in `protolens download`, and are cached on disk. `PROTOLENS_NATIVE=0` uses the
+torch code instead (much slower, same algorithm); it is also what runs on a GPU or if the kernels cannot be compiled.
+
 Candidates per round: `max(2 n, 16)`, processed in passes of 16 (8 topologies x 2 flow samples), at most 3 rounds;
 memory is bounded by the pass, not by `n`. CPU and GPU results differ (floating point), both are reproducible per device.
 
@@ -117,7 +115,7 @@ aiming when HFOV > 45 deg. `design` never changes optiland's global backend or p
 Weights come from Hugging Face `optiland/protolens` (pinned in `protolens/_weights.py`: `REPO_ID`, `REVISION`,
 per-file SHA-256) and are stored in `$PROTOLENS_HOME/bundle` (default: the platform user cache dir).
 
-- `protolens download` (or `protolens._weights.download()`) pre-fetches them.
+- `protolens download` (or `protolens._weights.download()`) pre-fetches them; the command also compiles the CPU kernels.
 - `HF_HUB_OFFLINE=1` uses the cache only; without it, `design` raises `RuntimeError` naming `protolens download`
   and `PROTOLENS_HOME`.
 - `PROTOLENS_BUNDLE=<dir>` uses a local bundle directory instead.

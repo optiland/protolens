@@ -31,8 +31,9 @@ Python 3.11 or newer. Inside Optiland: `pip install "optiland[design]"` (install
 
 The model weights (about 35 MB) are fetched from the Hugging Face repo
 [`optiland/protolens`](https://huggingface.co/optiland/protolens) on the first call. The revision and the SHA-256 of
-every file are pinned in `protolens/_weights.py` and checked after download. For offline use run
-`protolens download` once; later calls use the cache (`PROTOLENS_HOME` moves it, `HF_HUB_OFFLINE=1` forbids network).
+every file are pinned in `protolens/_weights.py` and checked after download. For offline use run `protolens download`
+once (it also compiles the CPU kernels); later calls use the cache (`PROTOLENS_HOME` moves it, `HF_HUB_OFFLINE=1`
+forbids network).
 
 ## Example
 
@@ -54,12 +55,13 @@ See [docs/api.md](docs/api.md) and [docs/quickstart.md](docs/quickstart.md).
 
 | `effort` | what it does | time, n = 8, one CPU thread, warm |
 |---|---|---|
-| `"standard"` (default) | polish 200 steps, finalize 60 steps, Levenberg-Marquardt on the best 2 | 96-100 s |
-| `"fast"` | polish 50 steps, finalize 20 steps, no Levenberg-Marquardt: a quick preview | 25-27 s |
+| `"standard"` (default) | polish 200 steps, finalize 60 steps, Levenberg-Marquardt on the best 2 | 11-14 s |
+| `"fast"` | polish 50 steps, finalize 20 steps, no Levenberg-Marquardt: a quick preview | 5-10 s |
 
-The first call in a process is slower: 35 s (`fast`) and 107 s (`standard`), plus 2.4-3.1 s to import. `design` runs on the CPU
-with one torch thread; more threads or a GPU do not make it faster. A seed reproduces results only at a fixed thread
-count.
+Measured on a busy laptop, where 1.1.0 took 276 s and 70-90 s for the same requests. The first call in a process is
+slower: 13-21 s (`fast`) and 24 s (`standard`). The first call after installing also compiles the CPU kernels (about 20
+s more); `protolens download` does that ahead of time. `design` runs on the CPU with one torch thread. A seed reproduces
+results only at a fixed thread count.
 
 ## Domain and limitations
 

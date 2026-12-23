@@ -34,7 +34,7 @@ class Block(nn.Module):
         nn.init.zeros_(self.ada.weight)
         nn.init.zeros_(self.ada.bias)
 
-    def forward(self, x: Tensor, c: Tensor, attn_mask: Tensor) -> Tensor:
+    def forward(self, x: Tensor, c: Tensor, attn_mask: Tensor | None) -> Tensor:
         s1, b1, g1, s2, b2, g2 = self.ada(F.silu(c)).unsqueeze(1).chunk(6, -1)
         B, N, D = x.shape
         q, k, v = self.qkv(self.n1(x) * (1 + s1) + b1).view(B, N, 3, self.h, D // self.h).permute(2, 0, 3, 1, 4)
@@ -87,11 +87,20 @@ class FlowDiT(nn.Module):
         return self.c_mlp(self.t_mlp(fourier(t)) + self.cond_emb(cond_feat(y), drop))
 
     def forward(self, x: Tensor, tok: Tensor, t: Tensor, y: Tensor, drop: Tensor | None = None) -> Tensor:
-        """Predicted velocity (B, N, 4)."""
+        """Predicted velocity (B, N, 4); 0 at PAD slots.
+
+        PAD slots are never attended to, so the blocks run on each lens's real slots only, packed to the length of the
+        longest lens."""
         c = self.cond(t, y, drop)
         h = self.inp(x) + self.tok(tok) + self.pos
-        am = (tok != 0)[:, None, None, :]  # PAD slots are not attended to
+        real = tok != 0
+        m = max(int(real.sum(1).max()), 1)
+        idx = torch.argsort(real.int(), dim=1, descending=True, stable=True)[:, :m]  # real slots first, in order
+        used = real.gather(1, idx)
+        h = h.gather(1, idx.unsqueeze(-1).expand(-1, -1, h.shape[-1]))
+        am = None if bool(used.all()) else used[:, None, None, :]
         for b in self.blocks:
             h = b(h, c, am)
         s, b_ = self.ada_f(F.silu(c)).unsqueeze(1).chunk(2, -1)
-        return self.out(self.nf(h) * (1 + s) + b_)
+        v = self.out(self.nf(h) * (1 + s) + b_) * used.unsqueeze(-1)
+        return v.new_zeros(*tok.shape, 4).scatter(1, idx.unsqueeze(-1).expand(-1, -1, 4), v)

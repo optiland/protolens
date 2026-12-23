@@ -44,19 +44,24 @@ def sag(c: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
     return c * h * h / (1.0 + torch.sqrt(1.0 - ch * ch))
 
 
-def field_set(fracs: list[float], mid_field: bool, hfov: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+def field_set(
+    fracs: list[float], mid_field: bool, hfov: torch.Tensor, all_fields: bool = False
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Field fractions and per-lens weights.
 
     Args:
         fracs: configured field fractions of the half field of view.
-        mid_field: add the 0.5 field for wide lenses (HFOV > 40 deg); other lenses give it weight 0.
+        mid_field: add the 0.5 field for wide lenses (HFOV > 40 deg); other lenses give it weight 0. It is left out
+            when no lens of the batch is wide, unless ``all_fields``.
         hfov: (B,) half field of view, degrees.
 
     Returns:
         ``(frac, fw)``: (F,) sorted fractions and (B, F) weights in {0, 1}, both in the dtype of ``hfov``.
     """
+    wide = hfov > 40.0
+    mid_field = mid_field and 0.5 not in fracs and (all_fields or bool(wide.any()))
     fr = sorted(set(fracs) | ({0.5} if mid_field else set()))
     fw = torch.ones(len(hfov), len(fr), dtype=hfov.dtype, device=hfov.device)
-    if mid_field and 0.5 not in fracs:
-        fw[:, fr.index(0.5)] = (hfov > 40.0).to(hfov.dtype)
+    if mid_field:
+        fw[:, fr.index(0.5)] = wide.to(hfov.dtype)
     return torch.tensor(fr, dtype=hfov.dtype, device=hfov.device), fw
