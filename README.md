@@ -100,7 +100,7 @@ If you use protolens, please cite it (see also [CITATION.cff](CITATION.cff)):
   author  = {Harrison, Kramer and Fragata Mendes, Manuel},
   title   = {protolens},
   year    = {2026},
-  version = {1.0.0},
+  version = {1.2.0},
   doi     = {10.5281/zenodo.25461015},
   url     = {https://doi.org/10.5281/zenodo.25461015}
 }

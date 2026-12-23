@@ -6,7 +6,7 @@ Public API: `design` (returns `Candidate` objects with an optiland `Optic`), `St
 
 from __future__ import annotations
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 __optiland_contract__ = 1
 __all__ = [
     "Candidate",

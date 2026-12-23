@@ -3,8 +3,8 @@ message: "If you use protolens, please cite it as below."
 title: "protolens"
 abstract: "Generative starting points for rotationally symmetric refractive lens design."
 type: software
-version: 1.1.0
-date-released: 2026-12-20
+version: 1.2.0
+date-released: 2026-12-23
 license: MIT
 doi: "10.5281/zenodo.25461015"
 repository-code: "https://github.com/optiland/protolens"

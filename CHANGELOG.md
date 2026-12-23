@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - `design` is about 10 times faster (`fast`) to 20 times faster (`standard`) once warm. Ray tracing, aiming, vignetting
   and paraxial traces run in Numba kernels on the CPU; the network skips empty slots and the topology prior caches its
